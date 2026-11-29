@@ -43,12 +43,16 @@ class TornApiClient:
         if not self._external_session and self._session and not self._session.closed:
             await self._session.close()
 
+    @staticmethod
+    def _auth_headers(api_key: str) -> dict[str, str]:
+        return {"Authorization": f"ApiKey {api_key}"}
+
     async def verify_key(self, api_key: str) -> tuple[bool, str, Optional[dict[str, Any]]]:
         """Verify an API key directly (single call) and return (ok, message, profile)."""
-        url = f"{self.BASE_URL}/user/?selections=basic&key={api_key}"
+        url = f"{self.BASE_URL}/user/?selections=basic"
         session = await self.get_session()
         try:
-            async with session.get(url) as resp:
+            async with session.get(url, headers=self._auth_headers(api_key)) as resp:
                 data = await resp.json()
                 if "error" in data:
                     err = data["error"]
@@ -65,11 +69,12 @@ class TornApiClient:
         Fetch active Item Market listings for `item_id` using the provided KeyEntry.
         Automatically throttles on HTTP 429 / Error 5 and pauses key on invalid/paused key errors.
         """
-        url = f"{self.BASE_URL}/market/{item_id}/itemmarket?key={key_entry.api_key}"
+        url = f"{self.BASE_URL}/market/{item_id}/itemmarket"
         session = await self.get_session()
+        headers = self._auth_headers(key_entry.api_key)
 
         for attempt in range(2):
-            async with session.get(url) as resp:
+            async with session.get(url, headers=headers) as resp:
                 if resp.status == 429:
                     self._throttle_key(key_entry, "HTTP 429")
                     await asyncio.sleep(15.0 * (attempt + 1))

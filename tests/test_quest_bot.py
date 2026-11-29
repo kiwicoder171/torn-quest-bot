@@ -222,3 +222,80 @@ def test_add_nfs_items_from_tfc_list():
         watcher.add_quest_item(it.item_id, it.item_name)
 
     assert set(watcher.quest_items.keys()) == {385, 258}
+
+
+def test_key_pool_encrypts_at_rest_and_migrates_plaintext(tmp_path):
+    import json
+    from cryptography.fernet import Fernet
+
+    enc_key = Fernet.generate_key().decode("utf-8")
+    keys_file = tmp_path / "keys.json"
+
+    pool = KeyPool(storage_path=keys_file, encryption_key=enc_key)
+    pool.set_key(101, "Alice", 1001, "QUEST_SECRET_KEY_123", max_rpm=35)
+    raw_disk = keys_file.read_text(encoding="utf-8")
+    assert "QUEST_SECRET_KEY_123" not in raw_disk
+    assert json.loads(raw_disk)["encrypted"] is True
+
+    reloaded = KeyPool(storage_path=keys_file, encryption_key=enc_key)
+    assert reloaded.get_entry(101).api_key == "QUEST_SECRET_KEY_123"
+
+    legacy_file = tmp_path / "legacy_keys.json"
+    legacy_file.write_text(
+        json.dumps(
+            {
+                "keys": [
+                    {
+                        "discord_id": 202,
+                        "torn_name": "Bob",
+                        "torn_id": 2002,
+                        "api_key": "LEGACY_QUEST_KEY_456",
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    migrated = KeyPool(storage_path=legacy_file, encryption_key=enc_key)
+    assert migrated.get_entry(202).api_key == "LEGACY_QUEST_KEY_456"
+    assert "LEGACY_QUEST_KEY_456" not in legacy_file.read_text(encoding="utf-8")
+
+
+def test_torn_api_uses_authorization_header_not_query_param():
+    from torn_api import TornApiClient
+
+    captured = []
+
+    class FakeResp:
+        status = 200
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def json(self):
+            return {"profile": {"name": "Alice", "id": 11}, "itemmarket": {"listings": []}}
+
+    class FakeSession:
+        closed = False
+
+        def get(self, url, headers=None):
+            captured.append((url, headers))
+            return FakeResp()
+
+    async def run():
+        client = TornApiClient(session=FakeSession())
+        pool = KeyPool()
+        entry = pool.set_key(1, "Alice", 11, "QUEST_HEADER_KEY", max_rpm=35)
+        ok, _, _ = await client.verify_key("QUEST_HEADER_KEY")
+        assert ok is True
+        await client.fetch_item_market(385, entry)
+        assert len(captured) == 2
+        for url, headers in captured:
+            assert "key=" not in url
+            assert "QUEST_HEADER_KEY" not in url
+            assert headers == {"Authorization": "ApiKey QUEST_HEADER_KEY"}
+
+    asyncio.run(run())

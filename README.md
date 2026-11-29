@@ -1,3 +1,5 @@
+> 🧠 **Obsidian Hub**: [[_Brain/Projects/Torn|Torn]] · [[Antigravity/Torn/CONTEXT|Torn/CONTEXT.md]]
+
 # TornQuestBot — Team Quest Market Helper
 
 A 100% Torn-rule-compliant Discord bot that helps your TFC team snag **Daily Quest** items on the Torn Item Market whenever they are listed at or below **TFC's buyout price (`fc_value`)**.
